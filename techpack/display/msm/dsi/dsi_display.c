@@ -5712,13 +5712,21 @@ static struct attribute *mi_display_attrs[] = {
 };
 ATTRIBUTE_GROUPS(mi_display);
 
+static struct class *mi_display_class;
+static int mi_display_class_users;
+
 void dsi_mi_display_init(struct dsi_display *display) {
 	int disp_id = mi_get_disp_id(display);
 
 	if (IS_ERR_OR_NULL(display->class)) {
-		display->class = class_create(THIS_MODULE, "mi_display");
-		if (IS_ERR(display->class))
-			DSI_ERR("class_create failed, rc: %d\n", PTR_ERR(display->class));
+		if (IS_ERR_OR_NULL(mi_display_class))
+			mi_display_class = class_create(THIS_MODULE, "mi_display");
+		if (IS_ERR(mi_display_class)) {
+			DSI_ERR("class_create failed, rc: %d\n", PTR_ERR(mi_display_class));
+			return;
+		}
+		display->class = mi_display_class;
+		mi_display_class_users++;
 	}
 
 	if (IS_ERR_OR_NULL(display->dev)) {
@@ -5730,8 +5738,14 @@ void dsi_mi_display_init(struct dsi_display *display) {
 }
 
 void dsi_mi_display_deinit(struct dsi_display *display) {
-	device_unregister(display->dev);
-	class_destroy(display->class);
+	if (!IS_ERR_OR_NULL(display->dev))
+		device_unregister(display->dev);
+	display->dev = NULL;
+	if (!IS_ERR_OR_NULL(display->class) && !--mi_display_class_users) {
+		class_destroy(mi_display_class);
+		mi_display_class = NULL;
+	}
+	display->class = NULL;
 }
 
 /**
@@ -7633,7 +7647,8 @@ int dsi_display_set_mode(struct dsi_display *display,
 		notify_data.data = &fps;
 		notify_data.disp_id = mi_get_disp_id(display);
 		mi_disp_notifier_call_chain(MI_DISP_FPS_CHANGE_EVENT, &notify_data);
-		sysfs_notify(&display->dev->kobj, NULL, "dynamic_fps");
+		if (!IS_ERR_OR_NULL(display->dev))
+			sysfs_notify(&display->dev->kobj, NULL, "dynamic_fps");
 	}
 
 	memcpy(display->panel->cur_mode, &adj_mode, sizeof(adj_mode));
