@@ -21,6 +21,7 @@
 #include <linux/pstore_ram.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
+#include <linux/memblock.h>
 #include <soc/qcom/minidump.h>
 
 #define RAMOOPS_KERNMSG_HDR "===="
@@ -1021,6 +1022,17 @@ static void __init ramoops_register_dummy(void)
 		ramoops_unregister_dummy();
 	}
 }
+
+/* Fixed base like stock Xiaomi; ABL strips DT reservations here */
+static int __init ramoops_memreserve(char *p)
+{
+	unsigned long size = memparse(p, &p) & PAGE_MASK;
+
+	if (size)
+		memblock_reserve(0xb0000000, size);
+	return 0;
+}
+early_param("ramoops_memreserve", ramoops_memreserve);
 
 static int __init ramoops_init(void)
 {
