@@ -3767,6 +3767,22 @@ void dsi_panel_request_fod_hbm(struct dsi_panel *panel, bool status)
 	mutex_unlock(&panel->panel_lock);
 }
 
+static bool dsi_panel_apply_fod_hbm_now(struct dsi_display *display)
+{
+	struct dsi_panel *panel = display->panel;
+	bool applied = false;
+
+	mutex_lock(&panel->panel_lock);
+	if (dsi_panel_initialized(panel) && panel->bl_config.allow_bl_update &&
+	    !dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK, DSI_CLK_ON)) {
+		applied = !dsi_panel_set_fod_hbm(panel, panel->fod_hbm_requested);
+		dsi_display_clk_ctrl(display->dsi_clk_handle, DSI_CORE_CLK, DSI_CLK_OFF);
+	}
+	mutex_unlock(&panel->panel_lock);
+
+	return applied;
+}
+
 static ssize_t sysfs_fod_hbm_write(struct device *dev, struct device_attribute *attr,
 				   const char *buf, size_t count)
 {
@@ -3790,6 +3806,17 @@ static ssize_t sysfs_fod_hbm_write(struct device *dev, struct device_attribute *
 	panel = display->panel;
 
 	dsi_panel_request_fod_hbm(panel, status);
+
+	/* Apply right away instead of on the next commit; fall back to it if the panel is busy. */
+	if (dsi_panel_apply_fod_hbm_now(display)) {
+		if (status) {
+			u32 fps = panel->doze_mode_active != DSI_DOZE_MODE_NOLP ? 30 :
+				(panel->cur_mode ? panel->cur_mode->timing.refresh_rate : 60);
+
+			usleep_range(USEC_PER_SEC / fps, USEC_PER_SEC / fps + 1000);
+		}
+		dsi_panel_set_fod_ui(panel, dsi_panel_get_fod_hbm(panel));
+	}
 
 	return count;
 }
@@ -3830,11 +3857,26 @@ static struct attribute_group panel_attrs_group = {
 
 void dsi_panel_set_fod_ui(struct dsi_panel *panel, bool status)
 {
+	bool changed;
+
 	mutex_lock(&panel->panel_lock);
+	changed = panel->fod_ui != status;
 	panel->fod_ui = status;
 	mutex_unlock(&panel->panel_lock);
 
-	sysfs_notify(&panel->parent->kobj, NULL, "fod_ui");
+	if (changed)
+		sysfs_notify(&panel->parent->kobj, NULL, "fod_ui");
+}
+
+bool dsi_panel_get_fod_ui(struct dsi_panel *panel)
+{
+	bool value;
+
+	mutex_lock(&panel->panel_lock);
+	value = panel->fod_ui;
+	mutex_unlock(&panel->panel_lock);
+
+	return value;
 }
 
 static int dsi_panel_sysfs_init(struct dsi_panel *panel)

@@ -940,11 +940,9 @@ void sde_connector_fod_pre_kickoff(struct drm_connector *connector)
 
 void sde_connector_fod_post_kickoff(struct drm_connector *connector)
 {
-	static bool old_fod_hbm_enabled = false;
 	struct sde_connector *c_conn;
 	struct dsi_display *display;
 	struct dsi_panel *panel;
-	bool fod_hbm_enabled;
 
 	if (!connector)
 		return;
@@ -967,14 +965,11 @@ void sde_connector_fod_post_kickoff(struct drm_connector *connector)
 	if (!dsi_panel_is_fod_hbm_applied(panel))
 		return;
 
-	fod_hbm_enabled = dsi_panel_get_fod_hbm(panel);
-	if (fod_hbm_enabled && fod_hbm_enabled != old_fod_hbm_enabled) {
+	if (dsi_panel_get_fod_hbm(panel) && !dsi_panel_get_fod_ui(panel)) {
 		sde_encoder_wait_for_event(c_conn->encoder, MSM_ENC_TX_COMPLETE);
 		sde_encoder_wait_for_event(c_conn->encoder, MSM_ENC_VBLANK);
 		dsi_panel_set_fod_ui(panel, 1);
 	}
-
-	old_fod_hbm_enabled = fod_hbm_enabled;
 }
 
 int sde_connector_pre_kickoff(struct drm_connector *connector)
